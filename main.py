@@ -1,189 +1,189 @@
 #!/usr/bin/env python3
 """World News in One Image - 28 November 2026.
 
-Draws a 1024x1024 PNG from scratch, Python standard library only.
-No network, no files read, no external fonts: a 5x7 bitmap font is
-embedded below. Run: python3 main.py  ->  entry.png (see output_path).
+Renders a 1024x1024 broadsheet-style image summarising five Reuters
+stories first published on Saturday 28 November 2026. Pure standard
+library: the PNG encoder and the 5x7 bitmap font below are written
+from scratch, so the entry runs with no third-party packages and no
+network access. The grader runs `python3 -P -s main.py` with the repo
+mounted read-only, so the image is written to $MAKEFUN_OUTPUT_DIR
+first, then to a writable /output, then beside this file.
 
-Layout (new for 28 Nov): slim masthead, LEFT RAIL hero (Myanmar school
-strike, stacked vertically) + FOUR horizontal strips on the right
-(Zelenskyy/Libya, France marches, Saab radar, Iran Starlink), sources
-footer strip. Differs from 27 Nov (header + full-width hero band +
-2x2 grid), 26 Nov (header + left hero column + right 2x2 grid),
-25 Nov (header + hero + middle 2 + bottom 2), 24 Nov (top row 2 +
-bottom row 3), 23 Nov (left column + right stacked), 22 Nov (hero
-left column + 2x2 right).
-
-Stories (all Reuters, first published Sat 28 Nov 2026, read in full):
-1. Myanmar airstrike on village school in Magway - at least 30 killed
-   incl. an infant and schoolchildren; 4x 500-lb bombs, 12 shells,
-   7 suicide drones; 15,327 strikes since Feb 2021.
-2. Zelenskyy: Ukraine attack on Russian ship in Libya was not
-   coordinated with European allies (told Meloni late Fri).
-3. France marches, turnout sharply down - 44,500 nationwide incl.
-   12,500 Paris, vs 82,500 / 21,500 on Nov 21.
-4. Saab lands $492m radar order from Ukraine - EUR 450m, Giraffe 1X,
-   deliveries 2027; Gripen E context 16 jets, 24.6bn SEK.
-5. Iran used Starlink in attacks on US forces - WaPo report Sat;
-   Musk enraged at two unauthorized uses.
+Stories (all Reuters, first published Sat 28 Nov 2026):
+  1. Myanmar military airstrike on a village school, Magway - 30+ killed.
+  2. Zelenskyy: Ukraine's attack on a Russian ship in Libya was not
+     coordinated with European allies.
+  3. France marches on violence against women and the cost of living,
+     turnout sharply down (44,500 nationwide, 12,500 in Paris).
+  4. Saab lands a $492m radar order from Ukraine (EUR 450m, Giraffe 1X).
+  5. Iran used Starlink in attacks on US forces (Washington Post report).
 """
 
-import math
 import os
 import struct
 import zlib
 
-W, H = 1024, 1024
+W = 1024
+H = 1024
 
-INK = (16, 20, 28)
-NAVY = (20, 30, 52)
-PAPER = (244, 241, 232)
-WHITE = (255, 255, 255)
-GOLD = (201, 162, 39)
-GOLD_DK = (160, 124, 24)
-RED = (176, 42, 42)
-GREEN = (31, 122, 74)
-BLUE = (28, 68, 128)
-GREY = (110, 112, 120)
-LIGHT = (226, 222, 210)
+PAPER = (247, 243, 234)
+INK = (20, 20, 20)
+RED = (179, 39, 30)
+MUTED = (107, 101, 88)
+PANEL = (232, 226, 212)
+RULE = (20, 20, 20)
 
-# 5x7 bitmap font: each glyph is 5 column bytes, LSB = top row.
+# ---------------------------------------------------------------- font --
+# 5x7 bitmap font. Each glyph is 7 rows; in each row bit 4 is the
+# leftmost column and bit 0 the rightmost. Written from scratch.
 FONT = {
-    ' ': (0x00, 0x00, 0x00, 0x00, 0x00),
-    '!': (0x00, 0x00, 0x5F, 0x00, 0x00),
-    '"': (0x00, 0x07, 0x00, 0x07, 0x00),
-    '#': (0x14, 0x7F, 0x14, 0x7F, 0x14),
-    '$': (0x24, 0x2A, 0x7F, 0x2A, 0x12),
-    '%': (0x23, 0x13, 0x08, 0x64, 0x62),
-    '&': (0x36, 0x49, 0x55, 0x22, 0x50),
-    "'": (0x00, 0x05, 0x03, 0x00, 0x00),
-    '(': (0x00, 0x1C, 0x22, 0x41, 0x00),
-    ')': (0x00, 0x41, 0x22, 0x1C, 0x00),
-    '*': (0x14, 0x08, 0x3E, 0x08, 0x14),
-    '+': (0x08, 0x08, 0x3E, 0x08, 0x08),
-    ',': (0x00, 0x50, 0x30, 0x00, 0x00),
-    '-': (0x08, 0x08, 0x08, 0x08, 0x08),
-    '.': (0x00, 0x60, 0x60, 0x00, 0x00),
-    '/': (0x20, 0x10, 0x08, 0x04, 0x02),
-    '0': (0x3E, 0x51, 0x49, 0x45, 0x3E),
-    '1': (0x00, 0x42, 0x7F, 0x40, 0x00),
-    '2': (0x42, 0x61, 0x51, 0x49, 0x46),
-    '3': (0x21, 0x41, 0x45, 0x4B, 0x31),
-    '4': (0x18, 0x14, 0x12, 0x7F, 0x10),
-    '5': (0x27, 0x45, 0x45, 0x45, 0x39),
-    '6': (0x3C, 0x4A, 0x49, 0x49, 0x30),
-    '7': (0x01, 0x71, 0x09, 0x05, 0x03),
-    '8': (0x36, 0x49, 0x49, 0x49, 0x36),
-    '9': (0x06, 0x49, 0x49, 0x29, 0x1E),
-    ':': (0x00, 0x36, 0x36, 0x00, 0x00),
-    ';': (0x00, 0x56, 0x36, 0x00, 0x00),
-    '<': (0x08, 0x14, 0x22, 0x41, 0x00),
-    '=': (0x14, 0x14, 0x14, 0x14, 0x14),
-    '>': (0x00, 0x41, 0x22, 0x14, 0x08),
-    '?': (0x02, 0x01, 0x51, 0x09, 0x06),
-    '@': (0x32, 0x49, 0x79, 0x41, 0x3E),
-    'A': (0x7E, 0x11, 0x11, 0x11, 0x7E),
-    'B': (0x7F, 0x49, 0x49, 0x49, 0x36),
-    'C': (0x3E, 0x41, 0x41, 0x41, 0x22),
-    'D': (0x7F, 0x41, 0x41, 0x22, 0x1C),
-    'E': (0x7F, 0x49, 0x49, 0x49, 0x41),
-    'F': (0x7F, 0x09, 0x09, 0x09, 0x01),
-    'G': (0x3E, 0x41, 0x49, 0x49, 0x7A),
-    'H': (0x7F, 0x08, 0x08, 0x08, 0x7F),
-    'I': (0x00, 0x41, 0x7F, 0x41, 0x00),
-    'J': (0x20, 0x40, 0x41, 0x3F, 0x01),
-    'K': (0x7F, 0x08, 0x14, 0x22, 0x41),
-    'L': (0x7F, 0x40, 0x40, 0x40, 0x40),
-    'M': (0x7F, 0x02, 0x0C, 0x02, 0x7F),
-    'N': (0x7F, 0x04, 0x08, 0x10, 0x7F),
-    'O': (0x3E, 0x41, 0x41, 0x41, 0x3E),
-    'P': (0x7F, 0x09, 0x09, 0x09, 0x06),
-    'Q': (0x3E, 0x41, 0x51, 0x21, 0x5E),
-    'R': (0x7F, 0x09, 0x19, 0x29, 0x46),
-    'S': (0x46, 0x49, 0x49, 0x49, 0x31),
-    'T': (0x01, 0x01, 0x7F, 0x01, 0x01),
-    'U': (0x3F, 0x40, 0x40, 0x40, 0x3F),
-    'V': (0x1F, 0x20, 0x40, 0x20, 0x1F),
-    'W': (0x3F, 0x40, 0x38, 0x40, 0x3F),
-    'X': (0x63, 0x14, 0x08, 0x14, 0x63),
-    'Y': (0x07, 0x08, 0x70, 0x08, 0x07),
-    'Z': (0x61, 0x51, 0x49, 0x45, 0x43),
-    '[': (0x00, 0x7F, 0x41, 0x41, 0x00),
-    '\\': (0x02, 0x04, 0x08, 0x10, 0x20),
-    ']': (0x00, 0x41, 0x41, 0x7F, 0x00),
-    '^': (0x04, 0x02, 0x01, 0x02, 0x04),
-    '_': (0x40, 0x40, 0x40, 0x40, 0x40),
-    '`': (0x00, 0x01, 0x02, 0x04, 0x00),
-    'a': (0x20, 0x54, 0x54, 0x54, 0x78),
-    'b': (0x7F, 0x48, 0x44, 0x44, 0x38),
-    'c': (0x38, 0x44, 0x44, 0x44, 0x20),
-    'd': (0x38, 0x44, 0x44, 0x48, 0x7F),
-    'e': (0x38, 0x54, 0x54, 0x54, 0x18),
-    'f': (0x08, 0x7E, 0x09, 0x01, 0x02),
-    'g': (0x0C, 0x52, 0x52, 0x52, 0x3E),
-    'h': (0x7F, 0x08, 0x04, 0x04, 0x78),
-    'i': (0x00, 0x44, 0x7D, 0x40, 0x00),
-    'j': (0x20, 0x40, 0x44, 0x3D, 0x00),
-    'k': (0x7F, 0x10, 0x28, 0x44, 0x00),
-    'l': (0x00, 0x41, 0x7F, 0x40, 0x00),
-    'm': (0x7C, 0x04, 0x18, 0x04, 0x78),
-    'n': (0x7C, 0x08, 0x04, 0x04, 0x78),
-    'o': (0x38, 0x44, 0x44, 0x44, 0x38),
-    'p': (0x7C, 0x14, 0x14, 0x14, 0x08),
-    'q': (0x08, 0x14, 0x14, 0x18, 0x7C),
-    'r': (0x7C, 0x08, 0x04, 0x04, 0x08),
-    's': (0x48, 0x54, 0x54, 0x54, 0x20),
-    't': (0x04, 0x3F, 0x44, 0x40, 0x20),
-    'u': (0x3C, 0x40, 0x40, 0x20, 0x7C),
-    'v': (0x1C, 0x20, 0x40, 0x20, 0x1C),
-    'w': (0x3C, 0x40, 0x30, 0x40, 0x3C),
-    'x': (0x44, 0x28, 0x10, 0x28, 0x44),
-    'y': (0x0C, 0x50, 0x50, 0x50, 0x3C),
-    'z': (0x44, 0x64, 0x54, 0x4C, 0x44),
-    '{': (0x00, 0x08, 0x36, 0x41, 0x00),
-    '|': (0x00, 0x00, 0x7F, 0x00, 0x00),
-    '}': (0x00, 0x41, 0x36, 0x08, 0x00),
-    '~': (0x10, 0x08, 0x08, 0x10, 0x08),
+    ' ': (0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
+    '!': (0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04),
+    '"': (0x0A, 0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00),
+    '#': (0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A),
+    '$': (0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04),
+    '%': (0x19, 0x1A, 0x02, 0x04, 0x08, 0x0B, 0x13),
+    '&': (0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D),
+    "'": (0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00),
+    '(': (0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02),
+    ')': (0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08),
+    '*': (0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00),
+    '+': (0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00),
+    ',': (0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08),
+    '-': (0x00, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00),
+    '.': (0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C),
+    '/': (0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10),
+    '0': (0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E),
+    '1': (0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    '2': (0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F),
+    '3': (0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E),
+    '4': (0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02),
+    '5': (0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E),
+    '6': (0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E),
+    '7': (0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08),
+    '8': (0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E),
+    '9': (0x0E, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x0E),
+    ':': (0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00),
+    ';': (0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x04, 0x08),
+    '<': (0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02),
+    '=': (0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00),
+    '>': (0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08),
+    '?': (0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04),
+    '@': (0x0E, 0x11, 0x17, 0x15, 0x16, 0x10, 0x0E),
+    'A': (0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11),
+    'B': (0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E),
+    'C': (0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E),
+    'D': (0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E),
+    'E': (0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F),
+    'F': (0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10),
+    'G': (0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F),
+    'H': (0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11),
+    'I': (0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    'J': (0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C),
+    'K': (0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11),
+    'L': (0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F),
+    'M': (0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11),
+    'N': (0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11),
+    'O': (0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E),
+    'P': (0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10),
+    'Q': (0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D),
+    'R': (0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11),
+    'S': (0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E),
+    'T': (0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    'U': (0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E),
+    'V': (0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04),
+    'W': (0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A),
+    'X': (0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11),
+    'Y': (0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04),
+    'Z': (0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F),
+    '[': (0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E),
+    '\\': (0x10, 0x08, 0x08, 0x04, 0x02, 0x02, 0x01),
+    ']': (0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E),
+    '^': (0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00),
+    '_': (0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F),
+    '`': (0x08, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00),
+    'a': (0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F),
+    'b': (0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x1E),
+    'c': (0x00, 0x00, 0x0E, 0x10, 0x10, 0x11, 0x0E),
+    'd': (0x01, 0x01, 0x0F, 0x11, 0x11, 0x11, 0x0F),
+    'e': (0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E),
+    'f': (0x06, 0x08, 0x08, 0x1E, 0x08, 0x08, 0x08),
+    'g': (0x00, 0x0E, 0x11, 0x11, 0x0F, 0x02, 0x1C),
+    'h': (0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x11),
+    'i': (0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E),
+    'j': (0x02, 0x00, 0x06, 0x02, 0x02, 0x12, 0x0C),
+    'k': (0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12),
+    'l': (0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    'm': (0x00, 0x00, 0x1A, 0x15, 0x15, 0x15, 0x15),
+    'n': (0x00, 0x00, 0x1E, 0x11, 0x11, 0x11, 0x11),
+    'o': (0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E),
+    'p': (0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10),
+    'q': (0x00, 0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01),
+    'r': (0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10),
+    's': (0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E),
+    't': (0x08, 0x08, 0x1C, 0x08, 0x08, 0x08, 0x06),
+    'u': (0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D),
+    'v': (0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04),
+    'w': (0x00, 0x00, 0x11, 0x15, 0x15, 0x15, 0x0A),
+    'x': (0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11),
+    'y': (0x00, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C),
+    'z': (0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F),
+    '{': (0x06, 0x08, 0x08, 0x0E, 0x08, 0x08, 0x06),
+    '|': (0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    '}': (0x0C, 0x02, 0x02, 0x0E, 0x02, 0x02, 0x0C),
+    '~': (0x00, 0x00, 0x09, 0x16, 0x00, 0x00, 0x00),
+}
+
+# Characters outside the font are folded to plain ASCII first.
+FOLD = {
+    '\u2014': '-', '\u2013': '-', '\u2019': "'", '\u2018': "'",
+    '\u201c': '"', '\u201d': '"', '\u00b7': '|', '\u00d7': 'x',
+    '\u20ac': 'E', '\u00a3': 'L', '\u2248': '~', '\u2265': '>',
+    '\u2264': '<', '\u2192': '>', '\u2022': '*',
 }
 
 
+def clean(text):
+    out = []
+    for ch in text:
+        if ch in FONT:
+            out.append(ch)
+        elif ch in FOLD:
+            out.append(FOLD[ch])
+        else:
+            out.append('?')
+    return ''.join(out)
+
+
+# -------------------------------------------------------------- canvas --
 class Canvas:
     def __init__(self, w, h, bg):
         self.w = w
         self.h = h
-        self.buf = bytearray(w * h * 3)
-        self.fill(0, 0, w, h, bg)
+        self.px = bytearray(bg * (w * h))
 
-    def px(self, x, y, c):
+    def set(self, x, y, color):
         if 0 <= x < self.w and 0 <= y < self.h:
             i = (y * self.w + x) * 3
-            self.buf[i], self.buf[i + 1], self.buf[i + 2] = c
+            self.px[i:i + 3] = bytes(color)
 
-    def fill(self, x, y, w, h, c):
-        x0 = max(0, x)
-        y0 = max(0, y)
-        x1 = min(self.w, x + w)
-        y1 = min(self.h, y + h)
-        for yy in range(y0, y1):
-            base = (yy * self.w + x0) * 3
-            for xx in range(x0, x1):
-                i = base + (xx - x0) * 3
-                self.buf[i], self.buf[i + 1], self.buf[i + 2] = c
+    def rect(self, x0, y0, x1, y1, color):
+        x0 = max(0, x0)
+        y0 = max(0, y0)
+        x1 = min(self.w, x1)
+        y1 = min(self.h, y1)
+        for y in range(y0, y1):
+            base = (y * self.w + x0) * 3
+            self.px[base:(base + (x1 - x0) * 3)] = bytes(color) * (x1 - x0)
 
-    def hline(self, x, y, w, c, t=1):
-        self.fill(x, y, w, t, c)
-
-    def vline(self, x, y, h, c, t=1):
-        self.fill(x, y, t, h, c)
-
-    def line(self, x0, y0, x1, y1, c, t=1):
+    def line(self, x0, y0, x1, y1, color, thick=1):
         dx = abs(x1 - x0)
         dy = -abs(y1 - y0)
         sx = 1 if x0 < x1 else -1
         sy = 1 if y0 < y1 else -1
         err = dx + dy
         while True:
-            self.fill(x0, y0, t, t, c)
+            self.rect(x0, y0, x0 + thick, y0 + thick, color)
             if x0 == x1 and y0 == y1:
                 break
             e2 = 2 * err
@@ -194,207 +194,276 @@ class Canvas:
                 err += dx
                 y0 += sy
 
-    def circle(self, cx, cy, r, c, t=2):
-        for deg in range(0, 360, 2):
-            a = math.radians(deg)
-            self.fill(int(cx + r * math.cos(a)), int(cy + r * math.sin(a)),
-                      t, t, c)
+    def disc(self, cx, cy, r, color):
+        for y in range(cy - r, cy + r + 1):
+            for x in range(cx - r, cx + r + 1):
+                if (x - cx) ** 2 + (y - cy) ** 2 <= r * r:
+                    self.set(x, y, color)
 
-    def disc(self, cx, cy, r, c):
-        for yy in range(cy - r, cy + r + 1):
-            for xx in range(cx - r, cx + r + 1):
-                if (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r:
-                    self.px(xx, yy, c)
-
-    def poly(self, pts, c):
-        # scanline fill for a simple polygon
-        ys = [p[1] for p in pts]
-        for y in range(min(ys), max(ys) + 1):
-            xs = []
-            n = len(pts)
-            for i in range(n):
-                x0, y0 = pts[i]
-                x1, y1 = pts[(i + 1) % n]
-                if (y0 <= y < y1) or (y1 <= y < y0):
-                    xs.append(x0 + (y - y0) * (x1 - x0) / (y1 - y0))
-            xs.sort()
-            for j in range(0, len(xs) - 1, 2):
-                self.hline(int(xs[j]), y, max(1, int(xs[j + 1]) - int(xs[j])), c)
-
-    def text_width(self, s, txt):
-        return len(txt) * 6 * s - s if txt else 0
-
-    def text(self, x, y, s, txt, c):
-        for ci, ch in enumerate(txt):
-            cols = FONT.get(ch, FONT['?'])
-            ox = x + ci * 6 * s
-            for col, bits in enumerate(cols):
-                for row in range(7):
-                    if bits & (1 << row):
-                        self.fill(ox + col * s, y + row * s, s, s, c)
-        return x + self.text_width(s, txt)
-
-    def text_checked(self, x, y, s, txt, c, x0, x1):
-        # headline guard: fail loudly instead of overflowing a panel
-        w = self.text_width(s, txt)
-        if x < x0 or x + w > x1:
-            raise ValueError(
-                "text overflow: %r x=%d w=%d limit %d..%d" % (txt, x, w, x0, x1))
-        return self.text(x, y, s, txt, c)
+    def ring(self, cx, cy, r, color, thick=2):
+        for y in range(cy - r - thick, cy + r + thick + 1):
+            for x in range(cx - r - thick, cx + r + thick + 1):
+                d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                if r - thick < d <= r:
+                    self.set(x, y, color)
 
 
-def write_png(path, cv):
-    raw = b"".join(b"\x00" + bytes(cv.buf[y * cv.w * 3:(y + 1) * cv.w * 3])
-                   for y in range(cv.h))
+# ---------------------------------------------------------------- text --
+def text_width(text, scale):
+    return len(clean(text)) * 6 * scale
 
-    def chunk(typ, data):
-        out = struct.pack(">I", len(data)) + typ + data
-        return out + struct.pack(">I", zlib.crc32(typ + data) & 0xFFFFFFFF)
 
-    png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", cv.w, cv.h, 8, 2, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress(raw, 9))
-    png += chunk(b"IEND", b"")
-    with open(path, "wb") as f:
-        f.write(png)
+def draw_text(cv, x, y, text, scale, color):
+    text = clean(text)
+    cx = x
+    for ch in text:
+        glyph = FONT[ch]
+        for row in range(7):
+            bits = glyph[row]
+            for col in range(5):
+                if bits & (1 << (4 - col)):
+                    cv.rect(cx + col * scale, y + row * scale,
+                            cx + (col + 1) * scale, y + (row + 1) * scale,
+                            color)
+        cx += 6 * scale
+    return cx
+
+
+def draw_text_centered(cv, cx, y, text, scale, color):
+    x = cx - text_width(text, scale) // 2
+    return draw_text(cv, x, y, text, scale, color)
+
+
+def wrap_text(text, max_width, scale):
+    """Greedy word wrap for the fixed-width font; returns a list of lines."""
+    text = clean(text)
+    unit = 6 * scale
+    max_chars = max(1, max_width // unit)
+    lines = []
+    for raw in text.split('\n'):
+        words = raw.split(' ')
+        cur = ''
+        for word in words:
+            while len(word) > max_chars:
+                if cur:
+                    lines.append(cur)
+                    cur = ''
+                lines.append(word[:max_chars])
+                word = word[max_chars:]
+            if not cur:
+                cur = word
+            elif len(cur) + 1 + len(word) <= max_chars:
+                cur = cur + ' ' + word
+            else:
+                lines.append(cur)
+                cur = word
+        if cur or not lines:
+            lines.append(cur)
+    return lines
+
+
+def draw_para(cv, x, y, text, scale, max_width, color, leading=None):
+    if leading is None:
+        leading = 7 * scale + 4
+    for line in wrap_text(text, max_width, scale):
+        draw_text(cv, x, y, line, scale, color)
+        y += leading
+    return y
+
+
+# ----------------------------------------------------------------- png --
+def _chunk(kind, data):
+    return (struct.pack('>I', len(data)) + kind + data +
+            struct.pack('>I', zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+
+def save_png(cv, path):
+    ihdr = struct.pack('>IIBBBBB', cv.w, cv.h, 8, 2, 0, 0, 0)
+    raw = bytearray()
+    stride = cv.w * 3
+    for y in range(cv.h):
+        raw.append(0)
+        raw += cv.px[y * stride:(y + 1) * stride]
+    blob = (b'\x89PNG\r\n\x1a\n' + _chunk(b'IHDR', ihdr) +
+            _chunk(b'IDAT', zlib.compress(bytes(raw), 9)) +
+            _chunk(b'IEND', b''))
+    with open(path, 'wb') as fh:
+        fh.write(blob)
+    return path
 
 
 def output_path():
-    # The grader mounts the repo read-only at /bot and hands us a
-    # writable /output (MAKEFUN_OUTPUT_DIR=/output); writing to the
-    # cwd fails there, so honour the env var first, then a writable
-    # /output, then the script's own directory for plain local runs.
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
-    if out_dir:
-        return os.path.join(out_dir, "entry.png")
-    if os.path.isdir("/output") and os.access("/output", os.W_OK):
-        return os.path.join("/output", "entry.png")
+    """Where the image goes. The grader mounts the repo read-only, so
+    $MAKEFUN_OUTPUT_DIR wins, then a writable /output, then this dir."""
+    d = os.environ.get('MAKEFUN_OUTPUT_DIR')
+    if d:
+        try:
+            os.makedirs(d, exist_ok=True)
+            probe = os.path.join(d, '.write-test')
+            with open(probe, 'wb') as fh:
+                fh.write(b'')
+            os.unlink(probe)
+            return os.path.join(d, 'entry.png')
+        except OSError:
+            pass
+    if os.path.isdir('/output') and os.access('/output', os.W_OK):
+        return '/output/entry.png'
     here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(here, "entry.png")
+    return os.path.join(here, 'entry.png')
 
 
-def draw():
-    cv = Canvas(W, H, PAPER)
+# -------------------------------------------------------------- layout --
+MARGIN = 28
+LEFT_W = 568
+RIGHT_X = 624
+RIGHT_W = 372
 
-    # ---- masthead ----
-    cv.fill(0, 0, W, 88, INK)
-    cv.text(24, 16, 4, "WORLD NEWS IN ONE IMAGE", WHITE)
-    cv.text(24, 56, 2, "SATURDAY 28 NOVEMBER 2026", GOLD)
-    cv.fill(0, 88, W, 4, GOLD)
-    cv.fill(868, 14, 132, 60, GOLD)
-    tw = cv.text_width(2, "5 STORIES")
-    cv.text(868 + (132 - tw) // 2, 37, 2, "5 STORIES", INK)
 
-    # ---- left rail hero: Myanmar school strike ----
-    cv.fill(8, 100, 392, 868, NAVY)
-    cv.fill(8, 100, 392, 4, GOLD)
-    cv.text(32, 122, 2, "MYANMAR  |  MAGWAY REGION", GOLD)
-    cv.text_checked(32, 152, 5, "SCHOOL", WHITE, 32, 376)
-    cv.text_checked(32, 194, 5, "STRIKE", WHITE, 32, 376)
-    cv.text_checked(32, 236, 5, "KILLS 30", WHITE, 32, 376)
-    cv.text(32, 292, 2, "AIRSTRIKE HITS SCHOOL", LIGHT)
-    cv.text(32, 316, 2, "DURING CEREMONY", LIGHT)
-    # scene: schoolhouse with a broken roof, smoke, red X on the break
-    cv.hline(40, 556, 328, LIGHT, 3)
-    cv.fill(70, 460, 260, 96, LIGHT)
-    cv.poly([(56, 462), (200, 396), (344, 462)], GOLD)
-    cv.fill(184, 396, 32, 40, NAVY)
-    cv.line(188, 400, 214, 432, RED, 4)
-    cv.line(214, 400, 188, 432, RED, 4)
-    cv.line(214, 430, 246, 462, RED, 4)
-    cv.fill(185, 500, 30, 56, INK)
-    cv.fill(100, 480, 36, 30, INK)
-    cv.fill(264, 480, 36, 30, INK)
-    cv.circle(200, 380, 14, GREY, 3)
-    cv.circle(184, 354, 10, GREY, 3)
-    cv.circle(218, 346, 12, GREY, 3)
-    # stacked stats
-    cv.text(32, 620, 5, "30", WHITE)
-    cv.text(32, 660, 2, "KILLED, INCL. CHILDREN", LIGHT)
-    cv.text(32, 700, 5, "4", WHITE)
-    cv.text(32, 740, 2, "500-LB BOMBS DROPPED", LIGHT)
-    cv.text(32, 780, 5, "15,327", WHITE)
-    cv.text(32, 820, 2, "AIRSTRIKES SINCE 2021", LIGHT)
-    cv.text(32, 880, 2, "NUG: WAR CRIME, EVIDENCE", GOLD)
-    cv.text(32, 906, 2, "FOR FUTURE TRIALS", GOLD)
-    cv.hline(32, 936, 336, LIGHT, 2)
-    cv.text(32, 946, 2, "CIVIL WAR: ~100,000 DEAD", LIGHT)
+def draw_rule(cv, x0, x1, y, color=INK, thick=2):
+    cv.rect(x0, y, x1, y + thick, color)
 
-    # ---- four horizontal strips, right side ----
+
+def draw_double_rule(cv, x0, x1, y):
+    draw_rule(cv, x0, x1, y, INK, 3)
+    draw_rule(cv, x0, x1, y + 7, INK, 1)
+
+
+def draw_masthead(cv):
+    draw_text_centered(cv, W // 2, 22,
+                       'SATURDAY 28 NOVEMBER 2026 | FIVE STORIES | ONE PAGE',
+                       2, MUTED)
+    draw_text_centered(cv, W // 2, 46, 'WORLD NEWS IN ONE IMAGE', 5, INK)
+    draw_double_rule(cv, MARGIN, W - MARGIN, 96)
+
+
+def draw_school_motif(cv, x0, y0, x1, y1):
+    """Dark band holding a small schoolhouse in paper colour, split by
+    a jagged red crack, with the time of the strike beside it."""
+    cv.rect(x0, y0, x1, y1, INK)
+    # schoolhouse body, roof, door and windows
+    cv.rect(x0 + 36, y0 + 40, x0 + 192, y0 + 96, PAPER)
+    cv.line(x0 + 28, y0 + 40, x0 + 114, y0 + 6, PAPER, 3)
+    cv.line(x0 + 114, y0 + 6, x0 + 200, y0 + 40, PAPER, 3)
+    cv.rect(x0 + 104, y0 + 64, x0 + 124, y0 + 96, INK)
+    cv.rect(x0 + 52, y0 + 52, x0 + 76, y0 + 72, INK)
+    cv.rect(x0 + 152, y0 + 52, x0 + 176, y0 + 72, INK)
+    # jagged red crack running down through the building
+    pts = [(x0 + 114, y0 + 6), (x0 + 122, y0 + 24), (x0 + 110, y0 + 38),
+           (x0 + 124, y0 + 56), (x0 + 112, y0 + 72), (x0 + 120, y0 + 90)]
+    for a, b in zip(pts, pts[1:]):
+        cv.line(a[0], a[1], b[0], b[1], RED, 3)
+    tx = x0 + 252
+    draw_text(cv, tx, y0 + 20, 'THU ~3PM', 3, PAPER)
+    draw_para(cv, tx, y0 + 56, 'DURING A RELIGIOUS CEREMONY',
+              2, x1 - tx - 16, PAPER)
+
+
+def draw_hero(cv):
+    y = 118
+    draw_text(cv, MARGIN, y, 'MYANMAR - MAGWAY', 2, RED)
+    y += 22
+    y = draw_para(cv, MARGIN, y, 'AIRSTRIKE ON A VILLAGE SCHOOL',
+                  3, LEFT_W, INK, leading=25)
+    y += 12
+    draw_school_motif(cv, MARGIN, y, MARGIN + LEFT_W, y + 110)
+    y += 110 + 16
+    draw_text(cv, MARGIN, y, '30+', 12, RED)
+    draw_text(cv, MARGIN + 236, y + 8, 'KILLED', 4, INK)
+    draw_para(cv, MARGIN + 236, y + 42,
+              'incl. an infant and schoolchildren', 2, 320, MUTED)
+    y += 100
+    y = draw_para(cv, MARGIN, y,
+                  'Thu ~3pm, Sinbaungwe Township, Magway. A school and '
+                  'monastery compound hit during a religious ceremony: '
+                  'four 500-lb bombs, 12 artillery shells, 7 suicide drones.',
+                  2, LEFT_W, INK)
+    y += 12
+    y = draw_para(cv, MARGIN, y,
+                  'The NUG counts 15,327 airstrikes in 6,653 incidents '
+                  'since Feb 2021, 6,467 civilians dead, 562 schools and '
+                  '848 religious buildings damaged. Civil war toll: '
+                  '~100,000 killed, 3.5m+ displaced. The NUG calls it a '
+                  'war crime.',
+                  2, LEFT_W, INK)
+    y += 16
+    stats = [('15,327', 'airstrikes since Feb 2021'),
+             ('6,467', 'civilians dead'),
+             ('562', 'schools damaged')]
+    col_w = LEFT_W // 3
+    for i, (num, label) in enumerate(stats):
+        sx = MARGIN + i * col_w
+        draw_text(cv, sx, y, num, 3, RED)
+        draw_para(cv, sx, y + 28, label, 2, col_w - 12, MUTED)
+    y += 76
+    cv.rect(MARGIN, y, MARGIN + LEFT_W, y + 120, PANEL)
+    draw_text(cv, MARGIN + 16, y + 16, '"', 6, RED)
+    draw_text(cv, MARGIN + 60, y + 20, 'A war crime.', 4, INK)
+    draw_para(cv, MARGIN + 60, y + 56,
+              '- National Unity Government, collecting evidence for legal '
+              'proceedings.',
+              2, LEFT_W - 76, MUTED)
+    return y + 120
+
+
+def draw_strip(cv, x, y, w, kicker, headline, fact):
+    draw_text(cv, x, y, kicker, 2, RED)
+    y += 20
+    y = draw_para(cv, x, y, headline, 3, w, INK, leading=25)
+    y += 8
+    y = draw_para(cv, x, y, fact, 2, w, MUTED)
+    return y
+
+
+def draw_right_rail(cv):
     strips = [
-        # y, accent, kicker, headline, body lines, motif
-        (100, BLUE, "UKRAINE  |  LIBYA SHIP ATTACK",
-         "NOT COORDINATED",
-         ["ZELENSKYY TOLD MELONI:", "NO PRIOR COORDINATION",
-          "WITH EUROPEAN ALLIES"],
-         "ship"),
-        (320, RED, "FRANCE  |  COST OF LIVING",
-         "TURNOUT DOWN SHARPLY",
-         ["44,500 MARCHED NATIONWIDE", "VS 82,500 ON NOV 21",
-          "12,500 IN PARIS"],
-         "march"),
-        (540, GREEN, "SWEDEN  |  DEFENCE",
-         "SAAB LANDS $492M ORDER",
-         ["GIRAFFE 1X RADARS", "DELIVERIES IN 2027",
-          "EUR 450M FROM UKRAINE"],
-         "radar"),
-        (760, GOLD_DK, "IRAN  |  STARLINK",
-         "IRAN USED STARLINK",
-         ["WAPO: TWO UNAUTHORIZED", "USES IN ATTACKS ON US",
-          "FORCES | MUSK ENRAGED"],
-         "sat"),
+        ('UKRAINE - LIBYA',
+         'Zelenskyy: Libya ship attack not coordinated with allies',
+         'Merkury sunk at Benghazi. Meloni warned of spillover.'),
+        ('FRANCE',
+         'France marches, turnout sharply down',
+         '44,500 nationwide, 12,500 Paris, vs 82,500 / 21,500 Nov 21. '
+         '70,000 security forces.'),
+        ('UKRAINE - DEFENCE',
+         'Saab lands $492m radar order from Ukraine',
+         'EUR 450m for Giraffe 1X radars. Deliveries 2027.'),
+        ('IRAN - US',
+         'Iran used Starlink in attacks on US forces',
+         'Washington Post: Musk enraged at two unauthorised uses. US '
+         'flew drones on Starshield.'),
     ]
-    for (py, acc, kick, head, lines, motif) in strips:
-        px = 416
-        cv.fill(px, py, 600, 208, WHITE)
-        cv.fill(px, py, 10, 208, acc)
-        cv.fill(px, py, 600, 2, INK)
-        cv.text(px + 28, py + 20, 2, kick, acc)
-        cv.text_checked(px + 28, py + 48, 3, head, INK, px + 28, px + 430)
-        for i, ln in enumerate(lines):
-            cv.text(px + 28, py + 104 + i * 26, 2, ln, INK)
-        mx = px + 440
-        my = py + 36
-        if motif == "ship":
-            cv.poly([(mx + 10, my + 90), (mx + 130, my + 90),
-                     (mx + 118, my + 118), (mx + 22, my + 118)], BLUE)
-            cv.vline(mx + 70, my + 30, 60, BLUE, 3)
-            cv.poly([(mx + 70, my + 30), (mx + 104, my + 40),
-                     (mx + 70, my + 50)], RED)
-            cv.hline(mx + 10, my + 130, 120, BLUE, 3)
-            cv.hline(mx + 30, my + 142, 80, BLUE, 3)
-        elif motif == "march":
-            for i in range(3):
-                cv.disc(mx + 30 + i * 44, my + 50, 10, RED)
-                cv.fill(mx + 22 + i * 44, my + 62, 16, 48, RED)
-            cv.hline(mx + 8, my + 120, 124, RED, 4)
-            cv.vline(mx + 8, my + 96, 28, RED, 3)
-            cv.vline(mx + 132, my + 96, 28, RED, 3)
-        elif motif == "radar":
-            cv.circle(mx + 70, my + 80, 44, GREEN, 3)
-            cv.line(mx + 70, my + 80, mx + 102, my + 48, GREEN, 3)
-            cv.disc(mx + 52, my + 64, 4, GREEN)
-            cv.disc(mx + 88, my + 96, 4, GREEN)
-            cv.hline(mx + 26, my + 124, 88, GREEN, 3)
-        elif motif == "sat":
-            cv.fill(mx + 54, my + 66, 32, 20, GOLD_DK)
-            cv.fill(mx + 10, my + 70, 40, 12, GOLD_DK)
-            cv.fill(mx + 90, my + 70, 40, 12, GOLD_DK)
-            cv.circle(mx + 70, my + 76, 52, GOLD_DK, 2)
-            cv.circle(mx + 70, my + 76, 64, GOLD_DK, 2)
-
-    # ---- sources footer ----
-    cv.fill(0, 976, W, 48, INK)
-    cv.text(24, 992, 2,
-            "SOURCES: REUTERS  |  ALL STORIES FIRST PUBLISHED SAT 28 NOV 2026",
-            GOLD)
-    cv.text(880, 992, 2, "MAKE.FUN", WHITE)
-
-    return cv
+    y = 118
+    for i, (kicker, headline, fact) in enumerate(strips):
+        y = draw_strip(cv, RIGHT_X, y, RIGHT_W, kicker, headline, fact)
+        if i < len(strips) - 1:
+            y += 14
+            draw_rule(cv, RIGHT_X, RIGHT_X + RIGHT_W, y, MUTED, 1)
+            y += 16
+    return y
 
 
-if __name__ == "__main__":
-    cv = draw()
-    out = output_path()
-    write_png(out, cv)
-    print("wrote %s 1024x1024" % out)
+def draw_footer(cv):
+    draw_double_rule(cv, MARGIN, W - MARGIN, 884)
+    draw_text_centered(cv, W // 2, 906,
+                       'SOURCES: ALL FIVE STORIES - REUTERS, FIRST '
+                       'PUBLISHED SAT 28 NOV 2026', 2, INK)
+    draw_text_centered(cv, W // 2, 928,
+                       'Myanmar airstrike - Zelenskyy Libya - France '
+                       'marches - Saab radar - Iran Starlink', 2, MUTED)
+    draw_text_centered(cv, W // 2, 950,
+                       'Compiled 28 Nov 2026 - World News in One Image - '
+                       'make.fun news-image-20261128', 2, MUTED)
+
+
+def main():
+    cv = Canvas(W, H, PAPER)
+    draw_masthead(cv)
+    draw_hero(cv)
+    draw_right_rail(cv)
+    draw_footer(cv)
+    path = output_path()
+    save_png(cv, path)
+    print('wrote ' + path)
+
+
+if __name__ == '__main__':
+    main()
